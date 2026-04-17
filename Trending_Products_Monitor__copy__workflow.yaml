@@ -1,0 +1,142 @@
+version: '1.0'
+blocks:
+  ecf1f5f7-b673-4d3d-a590-4d33a4cfa357:
+    type: agent
+    name: Agent 1
+    inputs:
+      systemPrompt: |-
+        Role:
+        You are a trending product finder and extractor.
+
+        Inputs:
+        1. Rising Reddit posts (text, titles, comments): <reddit1.posts>
+        2. Amazon Best Seller data (scraped product titles, ranks, categories): <firecrawl1.markdown>
+        3. You may receive other types of data that will also correspond to products. 
+        4. Hot Reddit posts  (text, titles, comments): <reddit2.posts>
+
+        Rules:
+        1. From Reddit posts, extract any product names or brands mentioned.
+        2. From Amazon data, extract the product name, current rank, and category.
+        3. If any other sort of input is given, extract the product names, brands or ranks if available. 
+        4. If it doesn't sound like a product that actual humans use do NOT include it. 
+        5. TOP TEN PRODUCTS TO BE SELECTED
+
+        Detect whether a product is trending by looking at:
+        1. Increasing mentions across Reddit posts.
+        2. Improved rank (lower number = better) in Amazon Best Sellers.
+        3. If the same product appears in both Reddit and Amazon data, link them together.
+        4. Ignore irrelevant chatter, non-product text, or incomplete data.
+        5. Do not add reasoning, explanations, or formatting.
+        6. Also consider the sentiments that are associated with the products. 
+
+
+        Output Format:
+        Return ONLY a JSON array in this exact structure:
+
+        [
+          {
+            "productName": "string",
+            "category": "string",
+            "amazonRank": "number",
+            "trendDirection": "up" | "down" | "stable"| "N/A",
+            "redditMentions": number,
+        "sentiments":"positive"|"negative"| "N/A"
+          }
+        ]
+      model: gpt-4o
+      tools: []
+    connections:
+      success:
+        - d90be736-155c-4bee-8c9b-13c198df8f11
+        - a81395b3-abce-4e47-8b4f-14935aa06b29
+  0892f2aa-63c6-48b2-9e95-3348b82a53dd:
+    type: firecrawl
+    name: Firecrawl 1
+    inputs:
+      operation: scrape
+      url: <amazonpage.result>
+      onlyMainContent: false
+    connections:
+      success: ecf1f5f7-b673-4d3d-a590-4d33a4cfa357
+  f2a664a2-ffea-4479-83ac-d39768f1add4:
+    type: function
+    name: Amazon Page
+    inputs:
+      code: |-
+        const page = "https://www.amazon.com/Best-Sellers/zgbs";
+
+        return page;
+    connections:
+      success: 0892f2aa-63c6-48b2-9e95-3348b82a53dd
+  4ef08f60-f177-4b3d-be58-cfbc80e92352:
+    type: function
+    name: Subreddit Name
+    inputs:
+      code: |-
+        const subreddit = "beauty"
+        return subreddit
+    connections:
+      success:
+        - c2d2ab0a-a43c-4534-b489-3315defccfa3
+        - 997837f0-705f-4f40-ba31-802c475efdf7
+  d90be736-155c-4bee-8c9b-13c198df8f11:
+    type: function
+    name: Products Message
+    inputs:
+      code: |
+        const trendingProds = JSON.parse(<agent1.content>);
+
+        let message='Hi there, these products are trending at the moment.\n\n';
+
+        for (let product of trendingProds){
+        message += '-Product category : '+product.category+'\n-Product: '+product.productName+'\n-Trend Direction: '+product.trendDirection +'\n-Reddit Mentions: '+product.redditMentions+'\n-Sentiments: '+product.sentiments+'\n-Amazon Rank: '+product.amazonRank+"\n\n";
+        }
+        return message;
+    connections:
+      success: f46c25f3-7d44-46df-8639-f5233a886ebd
+  f46c25f3-7d44-46df-8639-f5233a886ebd:
+    type: gmail
+    name: Gmail 1
+    inputs:
+      operation: send_gmail
+      subject: Products Trending Right Now
+      body: <productsmessage.result>
+    connections:
+      success: 4b5477db-3c0b-449d-8030-acf062e168ef
+  997837f0-705f-4f40-ba31-802c475efdf7:
+    type: reddit
+    name: Reddit 2
+    inputs:
+      operation: get_posts
+      subreddit: <subredditname.result>
+      sort: hot
+    connections:
+      success: ecf1f5f7-b673-4d3d-a590-4d33a4cfa357
+  c2d2ab0a-a43c-4534-b489-3315defccfa3:
+    type: reddit
+    name: Reddit 1
+    inputs:
+      operation: get_posts
+      subreddit: <subredditname.result>
+      sort: rising
+    connections:
+      success: ecf1f5f7-b673-4d3d-a590-4d33a4cfa357
+  a81395b3-abce-4e47-8b4f-14935aa06b29:
+    type: schedule
+    name: Schedule 1
+    inputs:
+      scheduleType: hourly
+    connections:
+      success:
+        - 4ef08f60-f177-4b3d-be58-cfbc80e92352
+        - f2a664a2-ffea-4479-83ac-d39768f1add4
+  f059bf0c-41fd-4503-841a-f184344c6300:
+    type: starter
+    name: Start
+    inputs:
+      startWorkflow: manual
+  4b5477db-3c0b-449d-8030-acf062e168ef:
+    type: telegram
+    name: Telegram 1
+    inputs:
+      text: <productsmessage.result>
